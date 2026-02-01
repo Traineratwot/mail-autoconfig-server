@@ -1,0 +1,49 @@
+version: '3.8'
+
+services:
+  mail-autoconfig:
+    build: .
+    container_name: mail-autoconfig
+    restart: unless-stopped
+    volumes:
+      - ./server.ts:/app/server.ts
+    ports:
+      - "3000:3000"
+
+    environment:
+      # Server
+      PORT: 3000
+      LOG_REQUESTS: "true"
+
+      # Display names
+      DISPLAY_NAME: "Timeweb Cloud Mail"
+      DISPLAY_SHORT_NAME: "Timeweb"
+
+      # IMAP Settings
+      IMAP_HOST: imap.timeweb.ru
+      IMAP_PORT: 993
+      IMAP_SOCKET_TYPE: SSL
+      IMAP_AUTH: password-cleartext
+
+      # SMTP Settings
+      SMTP_HOST: smtp.timeweb.ru
+      SMTP_PORT: 465
+      SMTP_SOCKET_TYPE: SSL
+      SMTP_AUTH: password-cleartext
+
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+    # Ограничения ресурсов (опционально)
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 128M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
