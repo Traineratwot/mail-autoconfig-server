@@ -171,12 +171,8 @@ serve({
       if (!checkAuth(req)) return unauthorizedResponse();
       const clientPath = join(process.cwd(), "editor-client.ts");
       const clientCode = readFileSync(clientPath, "utf-8");
-      // Simple transpile: strip type annotations for browser
-      const transpiled = clientCode
-        .replace(/import\s+type\s+\{[^}]+\}\s+from\s+["'][^"']+["'];?\n?/g, "")
-        .replace(/import\s+\{([^}]+)\}\s+from\s+["']\.\.\/config["'];?/g, "")
-        .replace(/:\s*(string|number|boolean|any|Record<[^>]+>)/g, "")
-        .replace(/as\s+(HTMLInputElement|HTMLSelectElement|HTMLElement|AppConfig|DomainConfig|ServerConfig)/g, "");
+      const transpiler = new Bun.Transpiler({ loader: "ts" });
+      const transpiled = transpiler.transformSync(clientCode);
       return new Response(transpiled, {
         headers: { ...corsHeaders, "Content-Type": "application/javascript; charset=utf-8" },
       });

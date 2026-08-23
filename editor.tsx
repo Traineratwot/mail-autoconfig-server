@@ -48,8 +48,9 @@ h3{font-size:14px;font-weight:600;margin-bottom:8px;color:#555}
 
 // --- React Components (SSR only) ---
 
-function ServerFields({ label, config }: { label: string; config: ServerConfig }) {
-  const prefix = label === "IMAP" ? "imap" : "smtp";
+function ServerFields({ label, config, fieldPrefix }: { label: string; config: ServerConfig; fieldPrefix: string }) {
+  const serverType = label === "IMAP" ? "imap" : "smtp";
+  const prefix = `${fieldPrefix}:${serverType}`;
   return (
     <div className="server-fields">
       <h3>{label}</h3>
@@ -96,14 +97,14 @@ function DomainSection({ domain, config, expanded }: { domain: string; config: D
           <div className="domain-form">
             <div className="field-row">
               <label>Display Name</label>
-              <input type="text" data-field="displayName" defaultValue={config.displayName} placeholder="My Mail Server" />
+              <input type="text" data-field={`${domain}:displayName`} defaultValue={config.displayName} placeholder="My Mail Server" />
             </div>
             <div className="field-row">
               <label>Short Name</label>
-              <input type="text" data-field="displayShortName" defaultValue={config.displayShortName} placeholder="Mail" />
+              <input type="text" data-field={`${domain}:displayShortName`} defaultValue={config.displayShortName} placeholder="Mail" />
             </div>
-            <ServerFields label="IMAP" config={config.imap} />
-            <ServerFields label="SMTP" config={config.smtp} />
+            <ServerFields label="IMAP" config={config.imap} fieldPrefix={domain} />
+            <ServerFields label="SMTP" config={config.smtp} fieldPrefix={domain} />
           </div>
           <button className="btn btn-danger" data-delete={domain}>Delete Domain</button>
         </div>
@@ -142,8 +143,8 @@ function Editor({ config }: { config: AppConfig }) {
                 <label>Short Name</label>
                 <input type="text" data-field="default:displayShortName" defaultValue={config.default.displayShortName} placeholder="Mail" />
               </div>
-              <ServerFields label="IMAP" config={config.default.imap} />
-              <ServerFields label="SMTP" config={config.default.smtp} />
+              <ServerFields label="IMAP" config={config.default.imap} fieldPrefix="default" />
+              <ServerFields label="SMTP" config={config.default.smtp} fieldPrefix="default" />
             </div>
           </section>
 
