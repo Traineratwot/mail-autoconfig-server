@@ -3,11 +3,14 @@ FROM oven/bun:1-alpine
 WORKDIR /app
 
 # Копируем файлы
-COPY package.json ./
+COPY package.json bun.lock ./
 
 # Устанавливаем зависимости
-RUN bun install
-COPY server.ts ./
+RUN bun install --frozen-lockfile
+
+# Копируем исходники
+COPY server.ts config.ts templates.ts editor.tsx editor-client.ts ./
+COPY domains.json ./
 
 # Создаем пользователя для безопасности
 RUN addgroup -g 1001 -S nodejs && \

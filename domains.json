@@ -1,0 +1,36 @@
+{
+  "domains": {
+    "example.com": {
+      "displayName": "Example Mail",
+      "displayShortName": "Example",
+      "imap": {
+        "hostname": "imap.example.com",
+        "port": 993,
+        "socketType": "SSL",
+        "authentication": "password-cleartext"
+      },
+      "smtp": {
+        "hostname": "smtp.example.com",
+        "port": 465,
+        "socketType": "SSL",
+        "authentication": "password-cleartext"
+      }
+    }
+  },
+  "default": {
+    "displayName": "Mail Server",
+    "displayShortName": "Mail",
+    "imap": {
+      "hostname": "imap.example.com",
+      "port": 993,
+      "socketType": "SSL",
+      "authentication": "password-cleartext"
+    },
+    "smtp": {
+      "hostname": "smtp.example.com",
+      "port": 465,
+      "socketType": "SSL",
+      "authentication": "password-cleartext"
+    }
+  }
+}

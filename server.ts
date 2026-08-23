@@ -1,101 +1,55 @@
 import { serve } from "bun";
+import { readFileSync } from "fs";
+import { join } from "path";
+import { loadConfig, saveConfig, getDomainConfig, watchConfig } from "./config";
+import { generateAutoconfigXml, generateAutodiscoverXml } from "./templates";
+import { renderEditor } from "./editor";
 
-// Конфигурация из ENV
-const config = {
-  port: parseInt(process.env.PORT || "3000"),
-  displayName: process.env.DISPLAY_NAME || "Mail Server",
-  displayShortName: process.env.DISPLAY_SHORT_NAME || "Mail",
-  
-  imap: {
-    hostname: process.env.IMAP_HOST || "imap.timeweb.ru",
-    port: parseInt(process.env.IMAP_PORT || "993"),
-    socketType: process.env.IMAP_SOCKET_TYPE || "SSL", // SSL или STARTTLS
-    authentication: process.env.IMAP_AUTH || "password-cleartext",
-  },
-  
-  smtp: {
-    hostname: process.env.SMTP_HOST || "smtp.timeweb.ru",
-    port: parseInt(process.env.SMTP_PORT || "465"),
-    socketType: process.env.SMTP_SOCKET_TYPE || "SSL", // SSL или STARTTLS
-    authentication: process.env.SMTP_AUTH || "password-cleartext",
-  },
-};
+// --- Config ---
+const config = loadConfig();
+watchConfig();
 
-// Валидация конфига при старте
-console.log("📧 Mail Autoconfig Server Configuration:");
-console.log(`   Port: ${config.port}`);
-console.log(`   IMAP: ${config.imap.hostname}:${config.imap.port} (${config.imap.socketType})`);
-console.log(`   SMTP: ${config.smtp.hostname}:${config.smtp.port} (${config.smtp.socketType})`);
-
-// Шаблон для Thunderbird/Mozilla (autoconfig)
-const generateAutoconfig = (email: string, domain: string) => {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<clientConfig version="1.1">
-  <emailProvider id="${domain}">
-    <domain>${domain}</domain>
-    <displayName>${config.displayName}</displayName>
-    <displayShortName>${config.displayShortName}</displayShortName>
-    
-    <incomingServer type="imap">
-      <hostname>${config.imap.hostname}</hostname>
-      <port>${config.imap.port}</port>
-      <socketType>${config.imap.socketType}</socketType>
-      <authentication>${config.imap.authentication}</authentication>
-      <username>${email}</username>
-    </incomingServer>
-    
-    <outgoingServer type="smtp">
-      <hostname>${config.smtp.hostname}</hostname>
-      <port>${config.smtp.port}</port>
-      <socketType>${config.smtp.socketType}</socketType>
-      <authentication>${config.smtp.authentication}</authentication>
-      <username>${email}</username>
-    </outgoingServer>
-  </emailProvider>
-</clientConfig>`;
-};
-
-// Шаблон для Outlook (autodiscover)
-const generateAutodiscover = (email: string) => {
-  const imapSSL = config.imap.socketType === "SSL" || config.imap.port === 993;
-  const smtpSSL = config.smtp.socketType === "SSL" || config.smtp.port === 465;
-  
-  return `<?xml version="1.0" encoding="utf-8"?>
-<Autodiscover xmlns="http://schemas.microsoft.com/exchange/autodiscover/responseschema/2006">
-  <Response xmlns="http://schemas.microsoft.com/exchange/autodiscover/outlook/responseschema/2006a">
-    <Account>
-      <AccountType>email</AccountType>
-      <Action>settings</Action>
-      <Protocol>
-        <Type>IMAP</Type>
-        <Server>${config.imap.hostname}</Server>
-        <Port>${config.imap.port}</Port>
-        <LoginName>${email}</LoginName>
-        <SSL>${imapSSL ? "on" : "off"}</SSL>
-        <SPA>off</SPA>
-        <AuthRequired>on</AuthRequired>
-      </Protocol>
-      <Protocol>
-        <Type>SMTP</Type>
-        <Server>${config.smtp.hostname}</Server>
-        <Port>${config.smtp.port}</Port>
-        <LoginName>${email}</LoginName>
-        <SSL>${smtpSSL ? "on" : "off"}</SSL>
-        <SPA>off</SPA>
-        <AuthRequired>on</AuthRequired>
-      </Protocol>
-    </Account>
-  </Response>
-</Autodiscover>`;
-};
-
-// Логирование запросов (опционально)
+const port = parseInt(process.env.PORT || "3000");
+const editorUser = process.env.EDITOR_USER;
+const editorPass = process.env.EDITOR_PASS;
 const shouldLog = process.env.LOG_REQUESTS === "true";
 
-// Сервер
+// --- Auth ---
+
+function checkAuth(req: Request): boolean {
+  if (!editorUser || !editorPass) return true;
+  const auth = req.headers.get("Authorization");
+  if (!auth?.startsWith("Basic ")) return false;
+  const decoded = atob(auth.slice(6));
+  const [login, password] = decoded.split(":");
+  return login === editorUser && password === editorPass;
+}
+
+function unauthorizedResponse(): Response {
+  return new Response("Unauthorized", {
+    status: 401,
+    headers: { "WWW-Authenticate": 'Basic realm="Mail Autoconfig Editor"' },
+  });
+}
+
+// --- CORS headers ---
+const corsHeaders: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+};
+
+// --- Log startup ---
+console.log("Mail Autoconfig Server Configuration:");
+console.log(`  Port: ${port}`);
+console.log(`  Domains: ${Object.keys(config.domains).length} configured`);
+console.log(`  Editor auth: ${editorUser ? "enabled" : "disabled (dev mode)"}`);
+
+// --- Server ---
+
 serve({
-  port: config.port,
-  
+  port,
+
   async fetch(req) {
     const url = new URL(req.url);
     const path = url.pathname;
@@ -104,92 +58,164 @@ serve({
       console.log(`${new Date().toISOString()} ${req.method} ${path}`);
     }
 
-    // CORS headers
-    const headers = {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
-    };
-
-    // OPTIONS для CORS
+    // CORS
     if (req.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers });
+      return new Response(null, { status: 204, headers: corsHeaders });
     }
 
-    // Thunderbird: /mail/config-v1.1.xml?emailaddress=user@domain.ru
-    if (path.includes("/mail/config-v1.1.xml")) {
-      const email = url.searchParams.get("emailaddress");
-      if (!email) {
-        return new Response("Email required", { status: 400 });
-      }
-      
-      const domain = email.split("@")[1];
-      if (!domain) {
-        return new Response("Invalid email format", { status: 400 });
-      }
-      
-      const xml = generateAutoconfig(email, domain);
-      
-      if (shouldLog) {
-        console.log(`  ✓ Autoconfig generated for ${email}`);
-      }
-      
-      return new Response(xml, {
-        headers: {
-          ...headers,
-          "Content-Type": "application/xml; charset=utf-8",
-        },
-      });
-    }
-
-    // Outlook: /autodiscover/autodiscover.xml (POST)
-    if (path.includes("/autodiscover/autodiscover.xml")) {
-      if (req.method === "POST") {
-        const body = await req.text();
-        
-        // Извлекаем email из XML-запроса
-        const emailMatch = body.match(/<EMailAddress>([^<]+)<\/EMailAddress>/);
-        const email = emailMatch ? emailMatch[1] : null;
-        
-        if (!email) {
-          return new Response("Invalid request", { status: 400 });
-        }
-        
-        const xml = generateAutodiscover(email);
-        
-        if (shouldLog) {
-          console.log(`  ✓ Autodiscover generated for ${email}`);
-        }
-        
-        return new Response(xml, {
-          headers: {
-            ...headers,
-            "Content-Type": "application/xml; charset=utf-8",
-          },
+    // --- Health check (no auth) ---
+    if (path === "/health" || path === "/") {
+      if (path === "/") {
+        return new Response(null, {
+          status: 302,
+          headers: { ...corsHeaders, Location: "/editor" },
         });
       }
-    }
-
-    // Health check
-    if (path === "/health" || path === "/") {
       return new Response(JSON.stringify({
         status: "ok",
         service: "mail-autoconfig",
         timestamp: new Date().toISOString(),
-        config: {
-          imap: `${config.imap.hostname}:${config.imap.port}`,
-          smtp: `${config.smtp.hostname}:${config.smtp.port}`,
-        }
-      }), { 
-        headers: {
-          ...headers,
-          "Content-Type": "application/json",
-        }
+        domains: Object.keys(config.domains),
+      }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    return new Response("Not Found", { status: 404, headers });
+    // --- Thunderbird autoconfig (no auth) ---
+    if (path === "/mail/config-v1.1.xml") {
+      const email = url.searchParams.get("emailaddress");
+      if (!email) {
+        return new Response("Email required", { status: 400, headers: corsHeaders });
+      }
+      const domain = email.split("@")[1];
+      if (!domain) {
+        return new Response("Invalid email", { status: 400, headers: corsHeaders });
+      }
+      const cfg = getDomainConfig(email);
+      const xml = generateAutoconfigXml(email, domain, cfg);
+      return new Response(xml, {
+        headers: { ...corsHeaders, "Content-Type": "application/xml; charset=utf-8" },
+      });
+    }
+
+    // --- .well-known autoconfig (no auth) ---
+    if (path === "/.well-known/autoconfig/mail/config-v1.1.xml") {
+      const email = url.searchParams.get("emailaddress");
+      if (!email) {
+        return new Response("Email required", { status: 400, headers: corsHeaders });
+      }
+      const domain = email.split("@")[1];
+      if (!domain) {
+        return new Response("Invalid email", { status: 400, headers: corsHeaders });
+      }
+      const cfg = getDomainConfig(email);
+      const xml = generateAutoconfigXml(email, domain, cfg);
+      return new Response(xml, {
+        headers: { ...corsHeaders, "Content-Type": "application/xml; charset=utf-8" },
+      });
+    }
+
+    // --- Outlook autodiscover XML (no auth) ---
+    if (path === "/autodiscover/autodiscover.xml") {
+      let email: string | null = null;
+
+      if (req.method === "POST") {
+        const body = await req.text();
+        const emailMatch = body.match(/<EMailAddress>([^<]+)<\/EMailAddress>/);
+        email = emailMatch ? emailMatch[1] : null;
+      } else if (req.method === "GET") {
+        email = url.searchParams.get("Email") || url.searchParams.get("email");
+      }
+
+      if (!email) {
+        return new Response("Email required", { status: 400, headers: corsHeaders });
+      }
+
+      const cfg = getDomainConfig(email);
+      const xml = generateAutodiscoverXml(email, cfg);
+      return new Response(xml, {
+        headers: { ...corsHeaders, "Content-Type": "application/xml; charset=utf-8" },
+      });
+    }
+
+    // --- Outlook SOAP (stub, no auth) ---
+    if (path === "/autodiscover/autodiscover.svc") {
+      const soapResponse = `<?xml version="1.0" encoding="utf-8"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+  xmlns:a="http://www.w3.org/2005/08/addressing">
+  <s:Header>
+    <a:Action s:mustUnderstand="1">http://schemas.microsoft.com/exchange/2010/Autodiscover/Autodiscover/GetDomainConfiguration</a:Action>
+  </s:Header>
+  <s:Body>
+    <GetDomainConfigurationResponseMessage xmlns="http://schemas.microsoft.com/exchange/2010/Autodiscover">
+      <Response>
+        <ErrorCode>NoError</ErrorCode>
+      </Response>
+    </GetDomainConfigurationResponseMessage>
+  </s:Body>
+</s:Envelope>`;
+      return new Response(soapResponse, {
+        headers: { ...corsHeaders, "Content-Type": "text/xml; charset=utf-8" },
+      });
+    }
+
+    // --- Editor (auth required) ---
+    if (path === "/editor") {
+      if (!checkAuth(req)) return unauthorizedResponse();
+      const cfg = loadConfig();
+      return await renderEditor(cfg);
+    }
+
+    // --- Editor client script (auth required) ---
+    if (path === "/editor-client.js") {
+      if (!checkAuth(req)) return unauthorizedResponse();
+      const clientPath = join(process.cwd(), "editor-client.ts");
+      const clientCode = readFileSync(clientPath, "utf-8");
+      // Simple transpile: strip type annotations for browser
+      const transpiled = clientCode
+        .replace(/import\s+type\s+\{[^}]+\}\s+from\s+["'][^"']+["'];?\n?/g, "")
+        .replace(/import\s+\{([^}]+)\}\s+from\s+["']\.\.\/config["'];?/g, "")
+        .replace(/:\s*(string|number|boolean|any|Record<[^>]+>)/g, "")
+        .replace(/as\s+(HTMLInputElement|HTMLSelectElement|HTMLElement|AppConfig|DomainConfig|ServerConfig)/g, "");
+      return new Response(transpiled, {
+        headers: { ...corsHeaders, "Content-Type": "application/javascript; charset=utf-8" },
+      });
+    }
+
+    // --- API: Get config (auth required) ---
+    if (path === "/api/config" && req.method === "GET") {
+      if (!checkAuth(req)) return unauthorizedResponse();
+      const cfg = loadConfig();
+      return new Response(JSON.stringify(cfg, null, 2), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // --- API: Save config (auth required) ---
+    if (path === "/api/config" && req.method === "PUT") {
+      if (!checkAuth(req)) return unauthorizedResponse();
+      try {
+        const body = await req.json();
+        const result = saveConfig(body as any);
+        if (result.success) {
+          return new Response(JSON.stringify({ ok: true }), {
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ error: result.error }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      } catch {
+        return new Response(JSON.stringify({ error: "Invalid JSON" }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    }
+
+    return new Response("Not Found", { status: 404, headers: corsHeaders });
   },
 });
 
-console.log(`🚀 Mail autoconfig server running on port ${config.port}`);
+console.log(`Mail autoconfig server running on port ${port}`);

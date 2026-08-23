@@ -6,7 +6,7 @@ services:
     container_name: mail-autoconfig
     restart: unless-stopped
     volumes:
-      - ./server.ts:/app/server.ts
+      - ./domains.json:/app/domains.json
     ports:
       - "3000:3000"
 
@@ -15,18 +15,18 @@ services:
       PORT: 3000
       LOG_REQUESTS: "true"
 
-      # Display names
-      DISPLAY_NAME: "Timeweb Cloud Mail"
-      DISPLAY_SHORT_NAME: "Timeweb"
+      # Editor auth (optional - enables Basic Auth for /editor and /api/config)
+      # EDITOR_USER: admin
+      # EDITOR_PASS: secret
 
-      # IMAP Settings
-      IMAP_HOST: imap.timeweb.ru
+      # Fallback config (used when domains.json is missing)
+      DISPLAY_NAME: "Mail Server"
+      DISPLAY_SHORT_NAME: "Mail"
+      IMAP_HOST: imap.example.com
       IMAP_PORT: 993
       IMAP_SOCKET_TYPE: SSL
       IMAP_AUTH: password-cleartext
-
-      # SMTP Settings
-      SMTP_HOST: smtp.timeweb.ru
+      SMTP_HOST: smtp.example.com
       SMTP_PORT: 465
       SMTP_SOCKET_TYPE: SSL
       SMTP_AUTH: password-cleartext
@@ -38,7 +38,6 @@ services:
       retries: 3
       start_period: 5s
 
-    # Ограничения ресурсов (опционально)
     deploy:
       resources:
         limits:
