@@ -16,13 +16,25 @@ const shouldLog = process.env.LOG_REQUESTS === "true";
 
 // --- Auth ---
 
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let result = 0;
+  for (let i = 0; i < a.length; i++) {
+    result |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return result === 0;
+}
+
 function checkAuth(req: Request): boolean {
-  if (!editorUser || !editorPass) return true;
+  if (!editorUser || !editorPass) return false;
   const auth = req.headers.get("Authorization");
   if (!auth?.startsWith("Basic ")) return false;
   const decoded = atob(auth.slice(6));
-  const [login, password] = decoded.split(":");
-  return login === editorUser && password === editorPass;
+  const colonIndex = decoded.indexOf(":");
+  if (colonIndex === -1) return false;
+  const login = decoded.slice(0, colonIndex);
+  const password = decoded.slice(colonIndex + 1);
+  return timingSafeEqual(login, editorUser) && timingSafeEqual(password, editorPass);
 }
 
 function unauthorizedResponse(): Response {
@@ -43,7 +55,7 @@ const corsHeaders: Record<string, string> = {
 console.log("Mail Autoconfig Server Configuration:");
 console.log(`  Port: ${port}`);
 console.log(`  Domains: ${Object.keys(config.domains).length} configured`);
-console.log(`  Editor auth: ${editorUser ? "enabled" : "disabled (dev mode)"}`);
+console.log(`  Editor auth: ${editorUser ? "enabled" : "always required"}`);
 
 // --- Server ---
 
