@@ -1,34 +1,24 @@
-version: '3.8'
-
 services:
   mail-autoconfig:
-    image: ghcr.io/yourname/mail-autoconfig:latest
+    image: ghcr.io/traineratwot/mail-autoconfig-server:sha-f0a9330
     container_name: mail-autoconfig
     restart: always
-
     ports:
-      - "127.0.0.1:3000:3000"  # Только localhost, за nginx
-
-    env_file:
-      - .env.production
-
+      - 3000:3000
+    volumes:
+      - ./domains.json:/app/domains.json
+    environment:
+      EDITOR_USER: admin
+      EDITOR_PASS: changeme
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000/health"]
       interval: 30s
       timeout: 3s
       retries: 3
       start_period: 5s
-
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
-
     security_opt:
       - no-new-privileges:true
-
     read_only: true
-
     tmpfs:
       - /tmp
+networks: {}
