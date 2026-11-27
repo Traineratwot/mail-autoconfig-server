@@ -127,6 +127,30 @@ serve({
       });
     }
 
+    // --- Outlook autodiscover JSON v2 (no auth) ---
+    if (path.startsWith("/autodiscover/autodiscover.json/v1.0/") && req.method === "GET") {
+      const requestedProtocol = url.searchParams.get("Protocol")?.toLowerCase();
+      if (requestedProtocol === "autodiscoverv1") {
+        const xmlUrl = new URL("/autodiscover/autodiscover.xml", url);
+        if (req.headers.get("X-Forwarded-Proto") === "https") {
+          xmlUrl.protocol = "https:";
+        }
+        return new Response(JSON.stringify({
+          Protocol: "AutodiscoverV1",
+          Url: xmlUrl.toString(),
+        }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({
+        ErrorCode: "InvalidProtocol",
+        ErrorMessage: "The given protocol value is invalid. Supported values are 'AutodiscoverV1'",
+      }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     // --- Outlook autodiscover XML (no auth) ---
     if (path === "/autodiscover/autodiscover.xml") {
       let email: string | null = null;

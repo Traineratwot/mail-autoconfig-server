@@ -10,7 +10,7 @@
 
 - **Thunderbird/Mozilla** autoconfig (`/mail/config-v1.1.xml`)
 - **.well-known** autoconfig (`/.well-known/autoconfig/mail/config-v1.1.xml`)
-- **Outlook** autodiscover (POST + GET `/autodiscover/autodiscover.xml`)
+- **Outlook** autodiscover (JSON v2 + POST/GET `/autodiscover/autodiscover.xml`)
 - **Apple Mail** поддержка через autoconfig + .well-known
 - **K-9 Mail / Thunderbird for Android** поддержка через autoconfig
 - **Мультидомен** — один сервер обслуживает разные домены с разными настройками
@@ -120,6 +120,7 @@ EDITOR_USER=admin EDITOR_PASS=secret bun run server.ts
 |-------|-----|--------|
 | `GET` | `/mail/config-v1.1.xml?emailaddress={email}` | Thunderbird, K-9 Mail, Apple Mail |
 | `GET` | `/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress={email}` | Apple Mail, новые Thunderbird |
+| `GET` | `/autodiscover/autodiscover.json/v1.0/{email}?Protocol=AutodiscoverV1` | Новый Outlook (JSON v2) |
 | `POST` | `/autodiscover/autodiscover.xml` | Outlook |
 | `GET` | `/autodiscover/autodiscover.xml?Email={email}` | Outlook (GET fallback) |
 | `POST` | `/autodiscover/autodiscover.svc` | Outlook SOAP |
@@ -221,7 +222,10 @@ curl "http://localhost:3000/mail/config-v1.1.xml?emailaddress=user@example.com"
 # .well-known autoconfig
 curl "http://localhost:3000/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=user@example.com"
 
-# Outlook autodiscover
+# Outlook autodiscover JSON v2 (для нового Outlook)
+curl "http://localhost:3000/autodiscover/autodiscover.json/v1.0/user@example.com?Protocol=AutodiscoverV1"
+
+# Outlook autodiscover XML
 curl -X POST http://localhost:3000/autodiscover/autodiscover.xml \
   -H "Content-Type: text/xml" \
   -d '<Autodiscover xmlns="http://schemas.microsoft.com/exchange/autodiscover/outlook/requestschema/2006"><Request><EMailAddress>user@example.com</EMailAddress><AcceptableResponseSchema>http://schemas.microsoft.com/exchange/autodiscover/outlook/responseschema/2006a</AcceptableResponseSchema></Request></Autodiscover>'
@@ -301,6 +305,17 @@ curl -v http://autoconfig.example.com/health
 ### Outlook не работает
 
 Outlook требует HTTPS для autodiscover. Убедитесь, что настроен SSL сертификат.
+
+Новый Outlook сначала запрашивает JSON v2. Для IMAP/SMTP сервер отвечает на `Protocol=AutodiscoverV1` ссылкой на XML, а на `Protocol=ActiveSync` возвращает `400 InvalidProtocol`, чтобы клиент перешёл к XML autodiscover. Проверьте оба шага:
+
+```bash
+curl "https://autodiscover.example.com/autodiscover/autodiscover.json/v1.0/user@example.com?Protocol=AutodiscoverV1"
+curl -X POST "https://autodiscover.example.com/autodiscover/autodiscover.xml" \
+  -H "Content-Type: text/xml" \
+  -d '<Autodiscover><Request><EMailAddress>user@example.com</EMailAddress></Request></Autodiscover>'
+```
+
+Если автоматическая настройка в конкретной версии Outlook всё равно не завершается, используйте ручное добавление IMAP-аккаунта: поддержка IMAP autodiscover зависит от версии и сценария Outlook.
 
 ## Лицензия
 
